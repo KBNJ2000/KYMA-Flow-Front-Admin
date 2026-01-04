@@ -13,6 +13,11 @@ type Config struct {
 	GiteaURL   string `envconfig:"GITEA_URL" required:"true"`
 	GiteaToken string `envconfig:"GITEA_TOKEN" required:"true"`
 
+	// Gitea default owner/organization for all repositories
+	// This is the admin user in Gitea that owns all repos
+	// Access control is handled via LDAP, not Gitea's user system
+	GiteaDefaultOwner string `envconfig:"GITEA_DEFAULT_OWNER" default:"admin123"`
+
 	// LDAP Manager service configuration (for inter-service communication)
 	LDAPManagerURL string `envconfig:"LDAP_MANAGER_URL" required:"true"`
 
@@ -49,4 +54,14 @@ func Load() *Config {
 // IsDevelopment returns true if running in development mode
 func (c *Config) IsDevelopment() bool {
 	return c.Environment == "development"
+}
+
+// GetDefaultOwner returns the default Gitea owner (admin user)
+// This centralizes the logic for determining repo ownership
+// All repositories are owned by this user, access control is via LDAP
+func (c *Config) GetDefaultOwner() string {
+	if c.GiteaDefaultOwner == "" {
+		return "admin123" // Fallback default
+	}
+	return c.GiteaDefaultOwner
 }

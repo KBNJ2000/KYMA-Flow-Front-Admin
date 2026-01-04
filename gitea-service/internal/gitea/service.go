@@ -208,3 +208,505 @@ type RepositoryStats struct {
 	PublicCount  int            `json:"publicCount"`
 	Languages    map[string]int `json:"languages"`
 }
+
+// CreateRepository creates a new repository
+func (s *Service) CreateRepository(ctx context.Context, owner string, req *CreateRepositoryRequest, user *models.User) (*Repository, error) {
+	// Create the repository
+	repo, err := s.client.CreateRepository(owner, req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create repository: %w", err)
+	}
+
+	s.logger.WithFields(logrus.Fields{
+		"owner":   owner,
+		"repo":    req.Name,
+		"user":    user.UID,
+		"private": req.Private,
+	}).Info("Repository created")
+
+	return repo, nil
+}
+
+// MigrateRepository migrates a repository from an external source
+func (s *Service) MigrateRepository(ctx context.Context, req *MigrateRepositoryRequest, user *models.User) (*Repository, error) {
+	// Migrate the repository
+	repo, err := s.client.MigrateRepository(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to migrate repository: %w", err)
+	}
+
+	s.logger.WithFields(logrus.Fields{
+		"clone_addr": req.CloneAddr,
+		"repo_name":  req.RepoName,
+		"user":       user.UID,
+		"mirror":     req.Mirror,
+		"service":    req.Service,
+	}).Info("Repository migrated")
+
+	return repo, nil
+}
+
+// ForkRepository forks a repository
+func (s *Service) ForkRepository(ctx context.Context, owner, repo, organization string, user *models.User, token string) (*Repository, error) {
+	// Check if user has access to the original repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Fork the repository
+	forkedRepo, err := s.client.ForkRepository(owner, repo, organization)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fork repository: %w", err)
+	}
+
+	s.logger.WithFields(logrus.Fields{
+		"owner":        owner,
+		"repo":         repo,
+		"user":         user.UID,
+		"organization": organization,
+	}).Info("Repository forked")
+
+	return forkedRepo, nil
+}
+
+// ListBranches lists all branches in a repository
+func (s *Service) ListBranches(ctx context.Context, owner, repo string, user *models.User, token string) ([]*Branch, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// List branches
+	branches, err := s.client.ListBranches(owner, repo)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list branches: %w", err)
+	}
+
+	return branches, nil
+}
+
+// GetBranch gets a specific branch
+func (s *Service) GetBranch(ctx context.Context, owner, repo, branch string, user *models.User, token string) (*Branch, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Get branch
+	branchInfo, err := s.client.GetBranch(owner, repo, branch)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get branch: %w", err)
+	}
+
+	return branchInfo, nil
+}
+
+// CreateBranch creates a new branch
+func (s *Service) CreateBranch(ctx context.Context, owner, repo, branchName, oldBranchName string, user *models.User, token string) (*Branch, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Create branch
+	branch, err := s.client.CreateBranch(owner, repo, branchName, oldBranchName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create branch: %w", err)
+	}
+
+	s.logger.WithFields(logrus.Fields{
+		"owner":     owner,
+		"repo":      repo,
+		"branch":    branchName,
+		"from":      oldBranchName,
+		"user":      user.UID,
+	}).Info("Branch created")
+
+	return branch, nil
+}
+
+// DeleteBranch deletes a branch
+func (s *Service) DeleteBranch(ctx context.Context, owner, repo, branch string, user *models.User, token string) error {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Delete branch
+	if err := s.client.DeleteBranch(owner, repo, branch); err != nil {
+		return fmt.Errorf("failed to delete branch: %w", err)
+	}
+
+	s.logger.WithFields(logrus.Fields{
+		"owner":  owner,
+		"repo":   repo,
+		"branch": branch,
+		"user":   user.UID,
+	}).Info("Branch deleted")
+
+	return nil
+}
+
+// ListCommits lists commits in a repository
+func (s *Service) ListCommits(ctx context.Context, owner, repo string, opts *CommitListOptions, user *models.User, token string) ([]*Commit, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// List commits
+	commits, err := s.client.ListCommits(owner, repo, opts)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list commits: %w", err)
+	}
+
+	return commits, nil
+}
+
+// GetCommit gets a specific commit
+func (s *Service) GetCommit(ctx context.Context, owner, repo, sha string, user *models.User, token string) (*Commit, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Get commit
+	commit, err := s.client.GetCommit(owner, repo, sha)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get commit: %w", err)
+	}
+
+	return commit, nil
+}
+
+// ListTags lists all tags in a repository
+func (s *Service) ListTags(ctx context.Context, owner, repo string, user *models.User, token string) ([]*Tag, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// List tags
+	tags, err := s.client.ListTags(owner, repo)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list tags: %w", err)
+	}
+
+	return tags, nil
+}
+
+// CreateTag creates a new tag
+func (s *Service) CreateTag(ctx context.Context, owner, repo, tagName, target, message string, user *models.User, token string) (*Tag, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Create tag
+	tag, err := s.client.CreateTag(owner, repo, tagName, target, message)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create tag: %w", err)
+	}
+
+	s.logger.WithFields(logrus.Fields{
+		"owner":  owner,
+		"repo":   repo,
+		"tag":    tagName,
+		"target": target,
+		"user":   user.UID,
+	}).Info("Tag created")
+
+	return tag, nil
+}
+
+// DeleteTag deletes a tag
+func (s *Service) DeleteTag(ctx context.Context, owner, repo, tag string, user *models.User, token string) error {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Delete tag
+	if err := s.client.DeleteTag(owner, repo, tag); err != nil {
+		return fmt.Errorf("failed to delete tag: %w", err)
+	}
+
+	s.logger.WithFields(logrus.Fields{
+		"owner": owner,
+		"repo":  repo,
+		"tag":   tag,
+		"user":  user.UID,
+	}).Info("Tag deleted")
+
+	return nil
+}
+
+// Pull Request Operations
+
+// ListPullRequests lists pull requests in a repository
+func (s *Service) ListPullRequests(ctx context.Context, owner, repo, state string, page, limit int, user *models.User, token string) ([]*PullRequest, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// List pull requests
+	prs, err := s.client.ListPullRequests(owner, repo, state, page, limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list pull requests: %w", err)
+	}
+
+	return prs, nil
+}
+
+// GetPullRequest gets a specific pull request
+func (s *Service) GetPullRequest(ctx context.Context, owner, repo string, number int64, user *models.User, token string) (*PullRequest, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Get pull request
+	pr, err := s.client.GetPullRequest(owner, repo, number)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get pull request: %w", err)
+	}
+
+	return pr, nil
+}
+
+// CreatePullRequest creates a new pull request
+func (s *Service) CreatePullRequest(ctx context.Context, owner, repo string, req *CreatePullRequestRequest, user *models.User, token string) (*PullRequest, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Create pull request
+	pr, err := s.client.CreatePullRequest(owner, repo, req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create pull request: %w", err)
+	}
+
+	s.logger.WithFields(logrus.Fields{
+		"owner":  owner,
+		"repo":   repo,
+		"title":  req.Title,
+		"number": pr.Number,
+		"user":   user.UID,
+	}).Info("Pull request created")
+
+	return pr, nil
+}
+
+// UpdatePullRequest updates a pull request
+func (s *Service) UpdatePullRequest(ctx context.Context, owner, repo string, number int64, req *UpdatePullRequestRequest, user *models.User, token string) (*PullRequest, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Update pull request
+	pr, err := s.client.UpdatePullRequest(owner, repo, number, req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update pull request: %w", err)
+	}
+
+	s.logger.WithFields(logrus.Fields{
+		"owner":  owner,
+		"repo":   repo,
+		"number": number,
+		"user":   user.UID,
+	}).Info("Pull request updated")
+
+	return pr, nil
+}
+
+// MergePullRequest merges a pull request
+func (s *Service) MergePullRequest(ctx context.Context, owner, repo string, number int64, req *MergePullRequestRequest, user *models.User, token string) error {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Merge pull request
+	if err := s.client.MergePullRequest(owner, repo, number, req); err != nil {
+		return fmt.Errorf("failed to merge pull request: %w", err)
+	}
+
+	s.logger.WithFields(logrus.Fields{
+		"owner":  owner,
+		"repo":   repo,
+		"number": number,
+		"method": req.Do,
+		"user":   user.UID,
+	}).Info("Pull request merged")
+
+	return nil
+}
+
+// IsPullRequestMerged checks if a pull request is merged
+func (s *Service) IsPullRequestMerged(ctx context.Context, owner, repo string, number int64, user *models.User, token string) (bool, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return false, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Check if merged
+	merged, err := s.client.IsPullRequestMerged(owner, repo, number)
+	if err != nil {
+		return false, fmt.Errorf("failed to check if pull request is merged: %w", err)
+	}
+
+	return merged, nil
+}
+
+// ListPRComments lists comments on a pull request
+func (s *Service) ListPRComments(ctx context.Context, owner, repo string, number int64, user *models.User, token string) ([]*PRComment, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// List comments
+	comments, err := s.client.ListPRComments(owner, repo, number)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list comments: %w", err)
+	}
+
+	return comments, nil
+}
+
+// CreatePRComment creates a comment on a pull request
+func (s *Service) CreatePRComment(ctx context.Context, owner, repo string, number int64, req *CreatePRCommentRequest, user *models.User, token string) (*PRComment, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Create comment
+	comment, err := s.client.CreatePRComment(owner, repo, number, req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create comment: %w", err)
+	}
+
+	s.logger.WithFields(logrus.Fields{
+		"owner":  owner,
+		"repo":   repo,
+		"number": number,
+		"user":   user.UID,
+	}).Info("PR comment created")
+
+	return comment, nil
+}
+
+// ListPRReviews lists reviews on a pull request
+func (s *Service) ListPRReviews(ctx context.Context, owner, repo string, number int64, user *models.User, token string) ([]*PRReview, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// List reviews
+	reviews, err := s.client.ListPRReviews(owner, repo, number)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list reviews: %w", err)
+	}
+
+	return reviews, nil
+}
+
+// CreatePRReview creates a review on a pull request
+func (s *Service) CreatePRReview(ctx context.Context, owner, repo string, number int64, req *CreatePRReviewRequest, user *models.User, token string) (*PRReview, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Create review
+	review, err := s.client.CreatePRReview(owner, repo, number, req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create review: %w", err)
+	}
+
+	s.logger.WithFields(logrus.Fields{
+		"owner":  owner,
+		"repo":   repo,
+		"number": number,
+		"state":  req.Event,
+		"user":   user.UID,
+	}).Info("PR review created")
+
+	return review, nil
+}
+
+// ListPRFiles lists files changed in a pull request
+func (s *Service) ListPRFiles(ctx context.Context, owner, repo string, number int64, user *models.User, token string) ([]*PRFile, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return nil, fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// List files
+	files, err := s.client.ListPRFiles(owner, repo, number)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list PR files: %w", err)
+	}
+
+	return files, nil
+}
+
+// GetPRDiff gets the diff of a pull request
+func (s *Service) GetPRDiff(ctx context.Context, owner, repo string, number int64, user *models.User, token string) (string, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return "", fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Get diff
+	diff, err := s.client.GetPRDiff(owner, repo, number)
+	if err != nil {
+		return "", fmt.Errorf("failed to get PR diff: %w", err)
+	}
+
+	return diff, nil
+}
+
+// GetPRPatch gets the patch of a pull request
+func (s *Service) GetPRPatch(ctx context.Context, owner, repo string, number int64, user *models.User, token string) (string, error) {
+	// Check if user has access to the repository
+	_, err := s.GetRepository(ctx, user, owner, repo, token)
+	if err != nil {
+		return "", fmt.Errorf("access denied or repository not found: %w", err)
+	}
+
+	// Get patch
+	patch, err := s.client.GetPRPatch(owner, repo, number)
+	if err != nil {
+		return "", fmt.Errorf("failed to get PR patch: %w", err)
+	}
+
+	return patch, nil
+}

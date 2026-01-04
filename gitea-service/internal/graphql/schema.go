@@ -47,6 +47,12 @@ func NewSchema(giteaService *gitea.Service, ldapClient *ldap.Client, giteaClient
 	repoStatsType := s.defineRepositoryStatsType()
 	healthType := s.defineHealthType()
 	paginatedReposType := s.definePaginatedRepositoriesType(giteaRepoType)
+	branchType := s.defineBranchType()
+	commitType := s.defineCommitType()
+	tagType := s.defineTagType()
+
+	// Define PR types
+	pullRequestType, prCommentType, prReviewType, prFileType, _, _, _ := s.definePRTypes()
 
 	// Define root query
 	queryType := graphql.NewObject(graphql.ObjectConfig{
@@ -126,6 +132,289 @@ func NewSchema(giteaService *gitea.Service, ldapClient *ldap.Client, giteaClient
 				Type:    healthType,
 				Resolve: s.resolveHealth,
 			},
+			"listBranches": &graphql.Field{
+				Type: graphql.NewList(branchType),
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"page": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 1,
+						Description:  "Page number (default: 1)",
+					},
+					"limit": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 100,
+						Description:  "Items per page (default: 100, max: 500)",
+					},
+				},
+				Resolve: s.resolveListBranches,
+			},
+			"getBranch": &graphql.Field{
+				Type: branchType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"branch": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Branch name",
+					},
+				},
+				Resolve: s.resolveGetBranch,
+			},
+			"listCommits": &graphql.Field{
+				Type: graphql.NewList(commitType),
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"sha": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "SHA or branch name (optional)",
+					},
+					"path": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "File path to filter commits (optional)",
+					},
+					"page": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 1,
+						Description:  "Page number (default: 1)",
+					},
+					"limit": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 50,
+						Description:  "Items per page (default: 50, max: 100)",
+					},
+				},
+				Resolve: s.resolveListCommits,
+			},
+			"getCommit": &graphql.Field{
+				Type: commitType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"sha": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Commit SHA",
+					},
+				},
+				Resolve: s.resolveGetCommit,
+			},
+			"listTags": &graphql.Field{
+				Type: graphql.NewList(tagType),
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"page": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 1,
+						Description:  "Page number (default: 1)",
+					},
+					"limit": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 50,
+						Description:  "Items per page (default: 50, max: 100)",
+					},
+				},
+				Resolve: s.resolveListTags,
+			},
+			"listPullRequests": &graphql.Field{
+				Type: graphql.NewList(pullRequestType),
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"state": &graphql.ArgumentConfig{
+						Type:         graphql.String,
+						DefaultValue: "open",
+						Description:  "State: open, closed, all",
+					},
+					"page": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 1,
+						Description:  "Page number",
+					},
+					"limit": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 30,
+						Description:  "Items per page",
+					},
+				},
+				Resolve: s.resolveListPullRequests,
+			},
+			"getPullRequest": &graphql.Field{
+				Type: pullRequestType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"number": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.Int),
+						Description: "Pull request number",
+					},
+				},
+				Resolve: s.resolveGetPullRequest,
+			},
+			"listPRComments": &graphql.Field{
+				Type: graphql.NewList(prCommentType),
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"number": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.Int),
+						Description: "Pull request number",
+					},
+					"page": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 1,
+						Description:  "Page number (default: 1)",
+					},
+					"limit": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 30,
+						Description:  "Items per page (default: 30, max: 100)",
+					},
+				},
+				Resolve: s.resolveListPRComments,
+			},
+			"listPRReviews": &graphql.Field{
+				Type: graphql.NewList(prReviewType),
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"number": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.Int),
+						Description: "Pull request number",
+					},
+					"page": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 1,
+						Description:  "Page number (default: 1)",
+					},
+					"limit": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 30,
+						Description:  "Items per page (default: 30, max: 100)",
+					},
+				},
+				Resolve: s.resolveListPRReviews,
+			},
+			"listPRFiles": &graphql.Field{
+				Type: graphql.NewList(prFileType),
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"number": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.Int),
+						Description: "Pull request number",
+					},
+					"page": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 1,
+						Description:  "Page number (default: 1)",
+					},
+					"limit": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 100,
+						Description:  "Items per page (default: 100, max: 500)",
+					},
+				},
+				Resolve: s.resolveListPRFiles,
+			},
+			"getPRDiff": &graphql.Field{
+				Type: graphql.String,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"number": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.Int),
+						Description: "Pull request number",
+					},
+				},
+				Resolve: s.resolveGetPRDiff,
+			},
+			"isPRMerged": &graphql.Field{
+				Type: graphql.Boolean,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"number": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.Int),
+						Description: "Pull request number",
+					},
+				},
+				Resolve: s.resolveIsPRMerged,
+			},
 		},
 	})
 
@@ -172,6 +461,366 @@ func NewSchema(giteaService *gitea.Service, ldapClient *ldap.Client, giteaClient
 					},
 				},
 				Resolve: s.resolveUpdateRepository,
+			},
+			"createRepository": &graphql.Field{
+				Type: giteaRepoType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Repository owner (optional, defaults to configured admin user)",
+					},
+					"name": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"description": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Repository description",
+					},
+					"private": &graphql.ArgumentConfig{
+						Type:         graphql.Boolean,
+						DefaultValue: false,
+						Description:  "Make repository private",
+					},
+					"autoInit": &graphql.ArgumentConfig{
+						Type:         graphql.Boolean,
+						DefaultValue: true,
+						Description:  "Initialize with README",
+					},
+					"gitignores": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Gitignore template (e.g., Go, Python)",
+					},
+					"license": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "License template (e.g., MIT, Apache-2.0)",
+					},
+					"readme": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "README template",
+					},
+					"defaultBranch": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Default branch name",
+					},
+				},
+				Resolve: s.resolveCreateRepository,
+			},
+			"migrateRepository": &graphql.Field{
+				Type: giteaRepoType,
+				Args: graphql.FieldConfigArgument{
+					"cloneAddr": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "URL of repository to migrate",
+					},
+					"repoName": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Name for new repository",
+					},
+					"repoOwner": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Owner of the new repository",
+					},
+					"mirror": &graphql.ArgumentConfig{
+						Type:         graphql.Boolean,
+						DefaultValue: false,
+						Description:  "Create as mirror repository",
+					},
+					"private": &graphql.ArgumentConfig{
+						Type:         graphql.Boolean,
+						DefaultValue: false,
+						Description:  "Make repository private",
+					},
+					"description": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Repository description",
+					},
+					"wiki": &graphql.ArgumentConfig{
+						Type:         graphql.Boolean,
+						DefaultValue: true,
+						Description:  "Migrate wiki",
+					},
+					"milestones": &graphql.ArgumentConfig{
+						Type:         graphql.Boolean,
+						DefaultValue: true,
+						Description:  "Migrate milestones",
+					},
+					"labels": &graphql.ArgumentConfig{
+						Type:         graphql.Boolean,
+						DefaultValue: true,
+						Description:  "Migrate labels",
+					},
+					"issues": &graphql.ArgumentConfig{
+						Type:         graphql.Boolean,
+						DefaultValue: true,
+						Description:  "Migrate issues",
+					},
+					"pullRequests": &graphql.ArgumentConfig{
+						Type:         graphql.Boolean,
+						DefaultValue: true,
+						Description:  "Migrate pull requests",
+					},
+					"releases": &graphql.ArgumentConfig{
+						Type:         graphql.Boolean,
+						DefaultValue: true,
+						Description:  "Migrate releases",
+					},
+					"authUsername": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Authentication username (for private repos)",
+					},
+					"authPassword": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Authentication password (for private repos)",
+					},
+					"authToken": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Authentication token (for private repos)",
+					},
+					"service": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Source service: github, gitlab, gitea, gogs",
+					},
+				},
+				Resolve: s.resolveMigrateRepository,
+			},
+			"forkRepository": &graphql.Field{
+				Type: giteaRepoType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"organization": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Organization to fork to (optional)",
+					},
+				},
+				Resolve: s.resolveForkRepository,
+			},
+			"createBranch": &graphql.Field{
+				Type: branchType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"branchName": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "New branch name",
+					},
+					"oldBranchName": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Source branch name",
+					},
+				},
+				Resolve: s.resolveCreateBranch,
+			},
+			"deleteBranch": &graphql.Field{
+				Type: graphql.Boolean,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"branch": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Branch name to delete",
+					},
+				},
+				Resolve: s.resolveDeleteBranch,
+			},
+			"createTag": &graphql.Field{
+				Type: tagType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"tagName": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Tag name",
+					},
+					"target": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Target commit SHA or branch",
+					},
+					"message": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Tag message",
+					},
+				},
+				Resolve: s.resolveCreateTag,
+			},
+			"deleteTag": &graphql.Field{
+				Type: graphql.Boolean,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"tag": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Tag name to delete",
+					},
+				},
+				Resolve: s.resolveDeleteTag,
+			},
+			"createPullRequest": &graphql.Field{
+				Type: pullRequestType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"title": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Pull request title",
+					},
+					"body": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Pull request description",
+					},
+					"head": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Source branch name",
+					},
+					"base": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Target branch name",
+					},
+				},
+				Resolve: s.resolveCreatePullRequest,
+			},
+			"updatePullRequest": &graphql.Field{
+				Type: pullRequestType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"number": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.Int),
+						Description: "Pull request number",
+					},
+					"title": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Pull request title",
+					},
+					"body": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Pull request description",
+					},
+					"state": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "State: open, closed",
+					},
+				},
+				Resolve: s.resolveUpdatePullRequest,
+			},
+			"mergePullRequest": &graphql.Field{
+				Type: graphql.Boolean,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"number": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.Int),
+						Description: "Pull request number",
+					},
+					"method": &graphql.ArgumentConfig{
+						Type:         graphql.String,
+						DefaultValue: "merge",
+						Description:  "Merge method: merge, rebase, rebase-merge, squash",
+					},
+					"deleteBranchAfterMerge": &graphql.ArgumentConfig{
+						Type:         graphql.Boolean,
+						DefaultValue: false,
+						Description:  "Delete source branch after merge",
+					},
+				},
+				Resolve: s.resolveMergePullRequest,
+			},
+			"createPRComment": &graphql.Field{
+				Type: prCommentType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"number": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.Int),
+						Description: "Pull request number",
+					},
+					"body": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Comment text",
+					},
+				},
+				Resolve: s.resolveCreatePRComment,
+			},
+			"createPRReview": &graphql.Field{
+				Type: prReviewType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository owner username",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"number": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.Int),
+						Description: "Pull request number",
+					},
+					"event": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Review type: APPROVE, REQUEST_CHANGES, COMMENT",
+					},
+					"body": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Review comment",
+					},
+				},
+				Resolve: s.resolveCreatePRReview,
 			},
 		},
 	})
@@ -290,6 +939,89 @@ func (s *Schema) definePaginatedRepositoriesType(repoType *graphql.Object) *grap
 				Type:        graphql.Boolean,
 				Description: "Whether there are more items",
 			},
+		},
+	})
+}
+
+func (s *Schema) defineBranchType() *graphql.Object {
+	commitMetaType := graphql.NewObject(graphql.ObjectConfig{
+		Name: "CommitMeta",
+		Fields: graphql.Fields{
+			"sha":     &graphql.Field{Type: graphql.String},
+			"url":     &graphql.Field{Type: graphql.String},
+			"created": &graphql.Field{Type: graphql.String},
+		},
+	})
+
+	return graphql.NewObject(graphql.ObjectConfig{
+		Name: "Branch",
+		Fields: graphql.Fields{
+			"name":              &graphql.Field{Type: graphql.String},
+			"commit":            &graphql.Field{Type: commitMetaType},
+			"protected":         &graphql.Field{Type: graphql.Boolean},
+			"requiredApprovals": &graphql.Field{Type: graphql.Int},
+		},
+	})
+}
+
+func (s *Schema) defineCommitType() *graphql.Object {
+	treeRefType := graphql.NewObject(graphql.ObjectConfig{
+		Name: "TreeRef",
+		Fields: graphql.Fields{
+			"sha": &graphql.Field{Type: graphql.String},
+			"url": &graphql.Field{Type: graphql.String},
+		},
+	})
+
+	gitUserType := graphql.NewObject(graphql.ObjectConfig{
+		Name: "GitUser",
+		Fields: graphql.Fields{
+			"name":  &graphql.Field{Type: graphql.String},
+			"email": &graphql.Field{Type: graphql.String},
+			"date":  &graphql.Field{Type: graphql.String},
+		},
+	})
+
+	commitDetailType := graphql.NewObject(graphql.ObjectConfig{
+		Name: "CommitDetail",
+		Fields: graphql.Fields{
+			"message":   &graphql.Field{Type: graphql.String},
+			"tree":      &graphql.Field{Type: treeRefType},
+			"author":    &graphql.Field{Type: gitUserType},
+			"committer": &graphql.Field{Type: gitUserType},
+		},
+	})
+
+	return graphql.NewObject(graphql.ObjectConfig{
+		Name: "Commit",
+		Fields: graphql.Fields{
+			"sha":       &graphql.Field{Type: graphql.String},
+			"url":       &graphql.Field{Type: graphql.String},
+			"commit":    &graphql.Field{Type: commitDetailType},
+			"author":    &graphql.Field{Type: gitUserType},
+			"committer": &graphql.Field{Type: gitUserType},
+		},
+	})
+}
+
+func (s *Schema) defineTagType() *graphql.Object {
+	commitMetaType := graphql.NewObject(graphql.ObjectConfig{
+		Name: "TagCommitMeta",
+		Fields: graphql.Fields{
+			"sha":     &graphql.Field{Type: graphql.String},
+			"url":     &graphql.Field{Type: graphql.String},
+			"created": &graphql.Field{Type: graphql.String},
+		},
+	})
+
+	return graphql.NewObject(graphql.ObjectConfig{
+		Name: "Tag",
+		Fields: graphql.Fields{
+			"name":       &graphql.Field{Type: graphql.String},
+			"message":    &graphql.Field{Type: graphql.String},
+			"commit":     &graphql.Field{Type: commitMetaType},
+			"zipballUrl": &graphql.Field{Type: graphql.String},
+			"tarballUrl": &graphql.Field{Type: graphql.String},
 		},
 	})
 }
@@ -675,4 +1407,399 @@ func (s *Schema) convertGiteaRepoToMap(repo *gitea.Repository) map[string]interf
 			"avatarUrl": repo.Owner.AvatarURL,
 		},
 	}
+}
+
+// New Query Resolvers
+
+func (s *Schema) resolveListBranches(p graphql.ResolveParams) (interface{}, error) {
+	user, token, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	owner := p.Args["owner"].(string)
+	repo := p.Args["repo"].(string)
+	page := p.Args["page"].(int)
+	limit := p.Args["limit"].(int)
+
+	// Enforce limits
+	if limit > 500 {
+		limit = 500
+	}
+
+	branches, err := s.giteaService.ListBranches(p.Context, owner, repo, user, token)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to list branches")
+		return nil, fmt.Errorf("failed to list branches: %w", err)
+	}
+
+	// Client-side pagination
+	total := len(branches)
+	start := (page - 1) * limit
+	end := start + limit
+
+	if start >= total {
+		return []*gitea.Branch{}, nil
+	}
+	if end > total {
+		end = total
+	}
+
+	return branches[start:end], nil
+}
+
+func (s *Schema) resolveGetBranch(p graphql.ResolveParams) (interface{}, error) {
+	user, token, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	owner := p.Args["owner"].(string)
+	repo := p.Args["repo"].(string)
+	branch := p.Args["branch"].(string)
+
+	branchInfo, err := s.giteaService.GetBranch(p.Context, owner, repo, branch, user, token)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to get branch")
+		return nil, fmt.Errorf("failed to get branch: %w", err)
+	}
+
+	return branchInfo, nil
+}
+
+func (s *Schema) resolveListCommits(p graphql.ResolveParams) (interface{}, error) {
+	user, token, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	owner := p.Args["owner"].(string)
+	repo := p.Args["repo"].(string)
+	page := p.Args["page"].(int)
+	limit := p.Args["limit"].(int)
+
+	// Enforce limits
+	if limit > 100 {
+		limit = 100
+	}
+
+	opts := &gitea.CommitListOptions{}
+	if sha, ok := p.Args["sha"].(string); ok {
+		opts.SHA = sha
+	}
+	if path, ok := p.Args["path"].(string); ok {
+		opts.Path = path
+	}
+
+	commits, err := s.giteaService.ListCommits(p.Context, owner, repo, opts, user, token)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to list commits")
+		return nil, fmt.Errorf("failed to list commits: %w", err)
+	}
+
+	// Client-side pagination
+	total := len(commits)
+	start := (page - 1) * limit
+	end := start + limit
+
+	if start >= total {
+		return []*gitea.Commit{}, nil
+	}
+	if end > total {
+		end = total
+	}
+
+	return commits[start:end], nil
+}
+
+func (s *Schema) resolveGetCommit(p graphql.ResolveParams) (interface{}, error) {
+	user, token, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	owner := p.Args["owner"].(string)
+	repo := p.Args["repo"].(string)
+	sha := p.Args["sha"].(string)
+
+	commit, err := s.giteaService.GetCommit(p.Context, owner, repo, sha, user, token)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to get commit")
+		return nil, fmt.Errorf("failed to get commit: %w", err)
+	}
+
+	return commit, nil
+}
+
+func (s *Schema) resolveListTags(p graphql.ResolveParams) (interface{}, error) {
+	user, token, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	owner := p.Args["owner"].(string)
+	repo := p.Args["repo"].(string)
+	page := p.Args["page"].(int)
+	limit := p.Args["limit"].(int)
+
+	// Enforce limits
+	if limit > 100 {
+		limit = 100
+	}
+
+	tags, err := s.giteaService.ListTags(p.Context, owner, repo, user, token)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to list tags")
+		return nil, fmt.Errorf("failed to list tags: %w", err)
+	}
+
+	// Client-side pagination
+	total := len(tags)
+	start := (page - 1) * limit
+	end := start + limit
+
+	if start >= total {
+		return []*gitea.Tag{}, nil
+	}
+	if end > total {
+		end = total
+	}
+
+	return tags[start:end], nil
+}
+
+// New Mutation Resolvers
+
+func (s *Schema) resolveCreateRepository(p graphql.ResolveParams) (interface{}, error) {
+	user, _, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	// Use default owner if not specified
+	owner := s.config.GetDefaultOwner()
+	if ownerArg, ok := p.Args["owner"].(string); ok && ownerArg != "" {
+		owner = ownerArg
+	}
+
+	name := p.Args["name"].(string)
+
+	req := &gitea.CreateRepositoryRequest{
+		Name:    name,
+		Private: false,
+		AutoInit: true,
+	}
+
+	if desc, ok := p.Args["description"].(string); ok {
+		req.Description = desc
+	}
+	if private, ok := p.Args["private"].(bool); ok {
+		req.Private = private
+	}
+	if autoInit, ok := p.Args["autoInit"].(bool); ok {
+		req.AutoInit = autoInit
+	}
+	if gitignores, ok := p.Args["gitignores"].(string); ok {
+		req.Gitignores = gitignores
+	}
+	if license, ok := p.Args["license"].(string); ok {
+		req.License = license
+	}
+	if readme, ok := p.Args["readme"].(string); ok {
+		req.Readme = readme
+	}
+	if defaultBranch, ok := p.Args["defaultBranch"].(string); ok {
+		req.DefaultBranch = defaultBranch
+	}
+
+	repo, err := s.giteaService.CreateRepository(p.Context, owner, req, user)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to create repository")
+		return nil, fmt.Errorf("failed to create repository: %w", err)
+	}
+
+	return s.convertGiteaRepoToMap(repo), nil
+}
+
+func (s *Schema) resolveMigrateRepository(p graphql.ResolveParams) (interface{}, error) {
+	user, _, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	cloneAddr := p.Args["cloneAddr"].(string)
+	repoName := p.Args["repoName"].(string)
+
+	// Use default owner if not specified
+	repoOwner := s.config.GetDefaultOwner()
+	if ownerArg, ok := p.Args["repoOwner"].(string); ok && ownerArg != "" {
+		repoOwner = ownerArg
+	}
+
+	req := &gitea.MigrateRepositoryRequest{
+		CloneAddr: cloneAddr,
+		RepoName:  repoName,
+		RepoOwner: repoOwner,
+		Mirror:    false,
+		Private:   false,
+		Wiki:      true,
+		Milestones: true,
+		Labels:    true,
+		Issues:    true,
+		PullRequests: true,
+		Releases:  true,
+	}
+	if mirror, ok := p.Args["mirror"].(bool); ok {
+		req.Mirror = mirror
+	}
+	if private, ok := p.Args["private"].(bool); ok {
+		req.Private = private
+	}
+	if description, ok := p.Args["description"].(string); ok {
+		req.Description = description
+	}
+	if wiki, ok := p.Args["wiki"].(bool); ok {
+		req.Wiki = wiki
+	}
+	if milestones, ok := p.Args["milestones"].(bool); ok {
+		req.Milestones = milestones
+	}
+	if labels, ok := p.Args["labels"].(bool); ok {
+		req.Labels = labels
+	}
+	if issues, ok := p.Args["issues"].(bool); ok {
+		req.Issues = issues
+	}
+	if pullRequests, ok := p.Args["pullRequests"].(bool); ok {
+		req.PullRequests = pullRequests
+	}
+	if releases, ok := p.Args["releases"].(bool); ok {
+		req.Releases = releases
+	}
+	if authUsername, ok := p.Args["authUsername"].(string); ok {
+		req.AuthUsername = authUsername
+	}
+	if authPassword, ok := p.Args["authPassword"].(string); ok {
+		req.AuthPassword = authPassword
+	}
+	if authToken, ok := p.Args["authToken"].(string); ok {
+		req.AuthToken = authToken
+	}
+	if service, ok := p.Args["service"].(string); ok {
+		req.Service = service
+	}
+
+	repo, err := s.giteaService.MigrateRepository(p.Context, req, user)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to migrate repository")
+		return nil, fmt.Errorf("failed to migrate repository: %w", err)
+	}
+
+	return s.convertGiteaRepoToMap(repo), nil
+}
+
+func (s *Schema) resolveForkRepository(p graphql.ResolveParams) (interface{}, error) {
+	user, token, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	owner := p.Args["owner"].(string)
+	repo := p.Args["repo"].(string)
+	organization := ""
+
+	if org, ok := p.Args["organization"].(string); ok {
+		organization = org
+	}
+
+	forkedRepo, err := s.giteaService.ForkRepository(p.Context, owner, repo, organization, user, token)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to fork repository")
+		return nil, fmt.Errorf("failed to fork repository: %w", err)
+	}
+
+	return s.convertGiteaRepoToMap(forkedRepo), nil
+}
+
+func (s *Schema) resolveCreateBranch(p graphql.ResolveParams) (interface{}, error) {
+	user, token, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	owner := p.Args["owner"].(string)
+	repo := p.Args["repo"].(string)
+	branchName := p.Args["branchName"].(string)
+	oldBranchName := p.Args["oldBranchName"].(string)
+
+	branch, err := s.giteaService.CreateBranch(p.Context, owner, repo, branchName, oldBranchName, user, token)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to create branch")
+		return nil, fmt.Errorf("failed to create branch: %w", err)
+	}
+
+	return branch, nil
+}
+
+func (s *Schema) resolveDeleteBranch(p graphql.ResolveParams) (interface{}, error) {
+	user, token, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	owner := p.Args["owner"].(string)
+	repo := p.Args["repo"].(string)
+	branch := p.Args["branch"].(string)
+
+	err = s.giteaService.DeleteBranch(p.Context, owner, repo, branch, user, token)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to delete branch")
+		return false, fmt.Errorf("failed to delete branch: %w", err)
+	}
+
+	return true, nil
+}
+
+func (s *Schema) resolveCreateTag(p graphql.ResolveParams) (interface{}, error) {
+	user, token, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	owner := p.Args["owner"].(string)
+	repo := p.Args["repo"].(string)
+	tagName := p.Args["tagName"].(string)
+	target := p.Args["target"].(string)
+	message := ""
+
+	if msg, ok := p.Args["message"].(string); ok {
+		message = msg
+	}
+
+	tag, err := s.giteaService.CreateTag(p.Context, owner, repo, tagName, target, message, user, token)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to create tag")
+		return nil, fmt.Errorf("failed to create tag: %w", err)
+	}
+
+	return tag, nil
+}
+
+func (s *Schema) resolveDeleteTag(p graphql.ResolveParams) (interface{}, error) {
+	user, token, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	owner := p.Args["owner"].(string)
+	repo := p.Args["repo"].(string)
+	tag := p.Args["tag"].(string)
+
+	err = s.giteaService.DeleteTag(p.Context, owner, repo, tag, user, token)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to delete tag")
+		return false, fmt.Errorf("failed to delete tag: %w", err)
+	}
+
+	return true, nil
 }
