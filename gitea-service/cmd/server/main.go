@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
+	"github.com/devplatform/gitea-service/internal/auth"
 	"github.com/devplatform/gitea-service/internal/config"
 	"github.com/devplatform/gitea-service/internal/gitea"
 	"github.com/devplatform/gitea-service/internal/graphql"
@@ -212,10 +212,11 @@ func setupHTTPServer(cfg *config.Config, gqlSchema *graphql.Schema, giteaClient 
 	})
 
 	// Apply middleware
+	authMw := auth.NewMiddleware(logger)
 	handler := corsMiddleware(cfg)(mux)
 	handler = loggingMiddleware(logger)(handler)
 	handler = metricsMiddleware()(handler)
-	handler = authMiddleware(gqlSchema, logger)(handler)
+	handler = authMw.ExtractToken(handler)
 
 	return &http.Server{
 		Addr:         fmt.Sprintf(":%d", cfg.Port),
@@ -305,30 +306,6 @@ func metricsMiddleware() func(http.Handler) http.Handler {
 	}
 }
 
-func authMiddleware(gqlSchema *graphql.Schema, logger *logrus.Logger) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Extract JWT token from Authorization header
-			authHeader := r.Header.Get("Authorization")
-			if authHeader != "" && strings.HasPrefix(authHeader, "Bearer ") {
-				tokenString := strings.TrimPrefix(authHeader, "Bearer ")
-
-				user, err := gqlSchema.ExtractUserFromToken(r.Context(), tokenString)
-				if err != nil {
-					logger.WithError(err).Debug("Invalid or expired token")
-				} else {
-					// Add user and token to context
-					ctx := context.WithValue(r.Context(), "user", user)
-					ctx = context.WithValue(ctx, "token", tokenString)
-					r = r.WithContext(ctx)
-					logger.WithField("uid", user.UID).Debug("Authenticated request")
-				}
-			}
-
-			next.ServeHTTP(w, r)
-		})
-	}
-}
 
 // responseWriter wraps http.ResponseWriter to capture status code
 type responseWriter struct {

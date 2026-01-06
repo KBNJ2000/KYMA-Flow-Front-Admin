@@ -710,3 +710,127 @@ func (s *Service) GetPRPatch(ctx context.Context, owner, repo string, number int
 
 	return patch, nil
 }
+
+// ========================
+// User Sync Operations
+// ========================
+
+// SyncLDAPUserToGitea syncs an LDAP user to Gitea
+// Creates the user in Gitea if they don't exist, updates if they do
+func (s *Service) SyncLDAPUserToGitea(ctx context.Context, ldapUser *models.User, defaultPassword string) (*GiteaUser, error) {
+	s.logger.WithFields(logrus.Fields{
+		"uid":   ldapUser.UID,
+		"email": ldapUser.Mail,
+	}).Info("Syncing LDAP user to Gitea")
+
+	// Check if user exists in Gitea
+	giteaUser, err := s.client.GetUser(ldapUser.UID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check if user exists: %w", err)
+	}
+
+	if giteaUser == nil {
+		// User doesn't exist, create them
+		createReq := &CreateUserRequest{
+			Username:           ldapUser.UID,
+			Email:              ldapUser.Mail,
+			FullName:           ldapUser.CN,
+			Password:           defaultPassword,
+			MustChangePassword: false,
+			SendNotify:         false,
+			Visibility:         "public",
+		}
+
+		giteaUser, err = s.client.CreateUser(createReq)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create user in Gitea: %w", err)
+		}
+
+		s.logger.WithFields(logrus.Fields{
+			"uid":      ldapUser.UID,
+			"gitea_id": giteaUser.ID,
+		}).Info("Created user in Gitea")
+	} else {
+		// User exists, update their info
+		updateReq := &UpdateUserRequest{
+			Email:    &ldapUser.Mail,
+			FullName: &ldapUser.CN,
+		}
+
+		giteaUser, err = s.client.UpdateUser(ldapUser.UID, updateReq)
+		if err != nil {
+			return nil, fmt.Errorf("failed to update user in Gitea: %w", err)
+		}
+
+		s.logger.WithFields(logrus.Fields{
+			"uid":      ldapUser.UID,
+			"gitea_id": giteaUser.ID,
+		}).Info("Updated user in Gitea")
+	}
+
+	return giteaUser, nil
+}
+
+// convertLDAPUserToModelsUser converts ldap.User to models.User
+func convertLDAPUserToModelsUser(ldapUser *ldap.User) *models.User {
+	return &models.User{
+		UID:          ldapUser.UID,
+		CN:           ldapUser.CN,
+		SN:           ldapUser.SN,
+		GivenName:    ldapUser.GivenName,
+		Mail:         ldapUser.Mail,
+		Department:   ldapUser.Department,
+		UIDNumber:    ldapUser.UIDNumber,
+		GIDNumber:    ldapUser.GIDNumber,
+		HomeDir:      ldapUser.HomeDir,
+		Repositories: ldapUser.Repositories,
+	}
+}
+
+// SyncAllLDAPUsersToGitea syncs all LDAP users to Gitea
+func (s *Service) SyncAllLDAPUsersToGitea(ctx context.Context, token string, defaultPassword string) ([]*GiteaUser, error) {
+	s.logger.Info("Starting sync of all LDAP users to Gitea")
+
+	// Get all users from LDAP
+	ldapUsers, err := s.ldapClient.ListAllUsers(token)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list LDAP users: %w", err)
+	}
+
+	s.logger.WithField("count", len(ldapUsers)).Info("Found LDAP users to sync")
+
+	giteaUsers := make([]*GiteaUser, 0, len(ldapUsers))
+	errors := make([]string, 0)
+
+	for _, ldapUser := range ldapUsers {
+		// Convert ldap.User to models.User
+		modelsUser := convertLDAPUserToModelsUser(ldapUser)
+
+		giteaUser, err := s.SyncLDAPUserToGitea(ctx, modelsUser, defaultPassword)
+		if err != nil {
+			errMsg := fmt.Sprintf("failed to sync user %s: %v", ldapUser.UID, err)
+			s.logger.Error(errMsg)
+			errors = append(errors, errMsg)
+			continue
+		}
+		giteaUsers = append(giteaUsers, giteaUser)
+	}
+
+	if len(errors) > 0 {
+		s.logger.WithField("error_count", len(errors)).Warn("Some users failed to sync")
+	}
+
+	s.logger.WithField("synced_count", len(giteaUsers)).Info("Completed LDAP user sync")
+
+	return giteaUsers, nil
+}
+
+// GetGiteaUser gets a Gitea user by username
+func (s *Service) GetGiteaUser(ctx context.Context, username string) (*GiteaUser, error) {
+	return s.client.GetUser(username)
+}
+
+// SearchGiteaUsers searches for Gitea users
+func (s *Service) SearchGiteaUsers(ctx context.Context, query string, limit int) ([]*GiteaUser, error) {
+	return s.client.SearchUsers(query, limit)
+}

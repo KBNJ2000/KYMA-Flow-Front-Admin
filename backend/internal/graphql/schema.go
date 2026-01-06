@@ -93,6 +93,11 @@ func NewSchema(ldapMgr *ldap.Manager, cfg *config.Config, logger *logrus.Logger)
 				},
 				Resolve: s.resolveUsers,
 			},
+			"usersAll": &graphql.Field{
+				Type:        graphql.NewList(userType),
+				Description: "Get all users without pagination (for microservice calls)",
+				Resolve:     s.resolveUsersAll,
+			},
 			"department": &graphql.Field{
 				Type: departmentType,
 				Args: graphql.FieldConfigArgument{
@@ -117,6 +122,11 @@ func NewSchema(ldapMgr *ldap.Manager, cfg *config.Config, logger *logrus.Logger)
 					},
 				},
 				Resolve: s.resolveDepartments,
+			},
+			"departmentsAll": &graphql.Field{
+				Type:        graphql.NewList(departmentType),
+				Description: "Get all departments without pagination (for microservice calls)",
+				Resolve:     s.resolveDepartmentsAll,
 			},
 			"departmentUsers": &graphql.Field{
 				Type: paginatedUsersType,
@@ -627,6 +637,16 @@ func (s *Schema) resolveUsers(p graphql.ResolveParams) (interface{}, error) {
 	}, nil
 }
 
+func (s *Schema) resolveUsersAll(p graphql.ResolveParams) (interface{}, error) {
+	// Get all users without pagination or filtering (for microservice calls)
+	allUsers, err := s.ldapMgr.ListUsers(p.Context, nil)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to list all users")
+		return nil, fmt.Errorf("failed to list all users: %w", err)
+	}
+	return allUsers, nil
+}
+
 func (s *Schema) resolveDepartment(p graphql.ResolveParams) (interface{}, error) {
 	ou := p.Args["ou"].(string)
 	return s.ldapMgr.GetDepartment(p.Context, ou)
@@ -673,6 +693,16 @@ func (s *Schema) resolveDepartments(p graphql.ResolveParams) (interface{}, error
 		"offset":  offset,
 		"hasMore": end < total,
 	}, nil
+}
+
+func (s *Schema) resolveDepartmentsAll(p graphql.ResolveParams) (interface{}, error) {
+	// Get all departments without pagination (for microservice calls)
+	allDepartments, err := s.ldapMgr.ListDepartments(p.Context)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to list all departments")
+		return nil, fmt.Errorf("failed to list all departments: %w", err)
+	}
+	return allDepartments, nil
 }
 
 func (s *Schema) resolveDepartmentUsers(p graphql.ResolveParams) (interface{}, error) {

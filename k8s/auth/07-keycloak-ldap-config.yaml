@@ -1,0 +1,158 @@
+---
+# ConfigMap with Keycloak LDAP configuration script
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-ldap-config-script
+  namespace: auth-system
+data:
+  configure-ldap.sh: |
+    #!/bin/bash
+    set -e
+
+    echo "Waiting for Keycloak to be ready..."
+    until curl -sf http://keycloak.auth-system:8080/health/ready > /dev/null; do
+      echo "Keycloak not ready yet, waiting..."
+      sleep 5
+    done
+
+    echo "Keycloak is ready! Starting configuration..."
+
+    # Authenticate with Keycloak admin
+    export KCADM="/opt/keycloak/bin/kcadm.sh"
+    $KCADM config credentials \
+      --server http://keycloak.auth-system:8080 \
+      --realm master \
+      --user $KEYCLOAK_ADMIN \
+      --password $KEYCLOAK_ADMIN_PASSWORD
+
+    echo "Creating realm: devplatform"
+    # Create realm (or update if exists)
+    $KCADM create realms \
+      -s realm=devplatform \
+      -s enabled=true \
+      -s displayName="Development Platform" \
+      -s loginWithEmailAllowed=true \
+      -s registrationAllowed=false \
+      -s resetPasswordAllowed=true \
+      -s rememberMe=true || echo "Realm already exists"
+
+    echo "Configuring LDAP User Federation..."
+    # Add LDAP User Federation
+    $KCADM create components \
+      -r devplatform \
+      -s name="openldap-federation" \
+      -s providerId=ldap \
+      -s providerType=org.keycloak.storage.UserStorageProvider \
+      -s 'config.priority=["0"]' \
+      -s 'config.editMode=["READ_ONLY"]' \
+      -s 'config.syncRegistrations=["false"]' \
+      -s 'config.vendor=["other"]' \
+      -s 'config.usernameLDAPAttribute=["uid"]' \
+      -s 'config.rdnLDAPAttribute=["uid"]' \
+      -s 'config.uuidLDAPAttribute=["entryUUID"]' \
+      -s 'config.userObjectClasses=["inetOrgPerson, organizationalPerson"]' \
+      -s 'config.connectionUrl=["ldap://openldap.dev-platform.svc.cluster.local:389"]' \
+      -s 'config.usersDn=["ou=users,dc=devplatform,dc=local"]' \
+      -s 'config.authType=["simple"]' \
+      -s "config.bindDn=[\"cn=admin,dc=devplatform,dc=local\"]" \
+      -s "config.bindCredential=[\"${LDAP_BIND_PASSWORD}\"]" \
+      -s 'config.searchScope=["1"]' \
+      -s 'config.pagination=["true"]' \
+      -s 'config.allowKerberosAuthentication=["false"]' \
+      -s 'config.batchSizeForSync=["100"]' \
+      -s 'config.fullSyncPeriod=["3600"]' \
+      -s 'config.changedSyncPeriod=["300"]' || echo "LDAP federation already exists"
+
+    echo "Creating client: gitea-service"
+    # Create gitea-service client
+    $KCADM create clients \
+      -r devplatform \
+      -s clientId=gitea-service \
+      -s enabled=true \
+      -s clientAuthenticatorType=client-secret \
+      -s secret=${GITEA_CLIENT_SECRET} \
+      -s 'redirectUris=["http://gitea-service.dev-platform.svc.cluster.local:8080/*","http://localhost:8080/*"]' \
+      -s 'webOrigins=["*"]' \
+      -s protocol=openid-connect \
+      -s publicClient=false \
+      -s standardFlowEnabled=true \
+      -s directAccessGrantsEnabled=true \
+      -s serviceAccountsEnabled=true \
+      -s 'defaultClientScopes=["openid","profile","email","roles"]' || echo "Client gitea-service already exists"
+
+    echo "Creating client: ldap-manager-service"
+    # Create ldap-manager-service client
+    $KCADM create clients \
+      -r devplatform \
+      -s clientId=ldap-manager-service \
+      -s enabled=true \
+      -s clientAuthenticatorType=client-secret \
+      -s secret=${LDAP_MANAGER_CLIENT_SECRET} \
+      -s 'redirectUris=["http://ldap-manager.dev-platform.svc.cluster.local:8080/*","http://localhost:8080/*"]' \
+      -s 'webOrigins=["*"]' \
+      -s protocol=openid-connect \
+      -s publicClient=false \
+      -s standardFlowEnabled=true \
+      -s directAccessGrantsEnabled=true \
+      -s serviceAccountsEnabled=true \
+      -s 'defaultClientScopes=["openid","profile","email","roles"]' || echo "Client ldap-manager-service already exists"
+
+    echo "Creating realm roles..."
+    # Create realm roles
+    $KCADM create roles -r devplatform -s name=developer -s 'description=Developer role' || echo "Role developer exists"
+    $KCADM create roles -r devplatform -s name=admin -s 'description=Administrator role' || echo "Role admin exists"
+    $KCADM create roles -r devplatform -s name=user -s 'description=Basic user role' || echo "Role user exists"
+
+    echo "Configuration completed successfully!"
+
+---
+# Job to configure Keycloak with LDAP federation
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-ldap-config
+  namespace: auth-system
+spec:
+  template:
+    metadata:
+      labels:
+        app: keycloak-config
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: config
+          image: quay.io/keycloak/keycloak:23.0
+          command: ["/bin/bash", "/scripts/configure-ldap.sh"]
+          env:
+            - name: KEYCLOAK_ADMIN
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-admin-secret
+                  key: KEYCLOAK_ADMIN
+            - name: KEYCLOAK_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-admin-secret
+                  key: KEYCLOAK_ADMIN_PASSWORD
+            - name: LDAP_BIND_PASSWORD
+              value: "admin_password_change_me"  # Should match OpenLDAP admin password
+            - name: GITEA_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-client-secrets
+                  key: gitea-service-secret
+            - name: LDAP_MANAGER_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-client-secrets
+                  key: ldap-manager-secret
+          volumeMounts:
+            - name: config-script
+              mountPath: /scripts
+      volumes:
+        - name: config-script
+          configMap:
+            name: keycloak-ldap-config-script
+            defaultMode: 0755
+  backoffLimit: 5

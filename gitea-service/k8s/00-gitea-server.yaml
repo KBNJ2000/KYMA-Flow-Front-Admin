@@ -24,6 +24,44 @@ data:
   DEFAULT_PRIVATE: "false"
   DISABLE_REGISTRATION: "false"
   REQUIRE_EXTERNAL_REGISTRATION_CAPTCHA: "false"
+  # LDAP Authentication Settings
+  LDAP_ENABLED: "true"
+  LDAP_HOST: "openldap.dev-platform.svc.cluster.local"
+  LDAP_PORT: "389"
+  LDAP_SECURITY_PROTOCOL: "unencrypted"
+  LDAP_BIND_DN: "cn=admin,dc=devplatform,dc=local"
+  LDAP_USER_SEARCH_BASE: "ou=users,dc=devplatform,dc=local"
+  LDAP_USER_FILTER: "(&(objectClass=inetOrgPerson)(uid=%s))"
+  LDAP_ADMIN_FILTER: "(memberOf=cn=admins,ou=groups,dc=devplatform,dc=local)"
+  LDAP_USERNAME_ATTRIBUTE: "uid"
+  LDAP_FIRSTNAME_ATTRIBUTE: "givenName"
+  LDAP_SURNAME_ATTRIBUTE: "sn"
+  LDAP_EMAIL_ATTRIBUTE: "mail"
+  # OAuth2 Provider Settings
+  OAUTH2_ENABLED: "true"
+  OAUTH2_JWT_SECRET: "change-this-to-a-secure-random-string-in-production"
+  # OAuth2 Client Settings (for Keycloak integration)
+  OAUTH2_CLIENT_ENABLED: "true"
+  OAUTH2_CLIENT_AUTO_REGISTRATION: "true"
+  OAUTH2_CLIENT_USERNAME_CLAIM: "preferred_username"
+  OAUTH2_CLIENT_EMAIL_CLAIM: "email"
+  OAUTH2_CLIENT_UPDATE_AVATAR: "true"
+  OAUTH2_CLIENT_ACCOUNT_LINKING: "auto"
+  # OpenID Connect Settings
+  OPENID_SIGNIN_ENABLED: "true"
+  OPENID_SIGNUP_ENABLED: "true"
+  OPENID_WHITELISTED_URIS: "keycloak.auth-system.svc.cluster.local"
+
+---
+# Secret for Gitea LDAP credentials
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gitea-ldap-secret
+  namespace: dev-platform
+type: Opaque
+stringData:
+  LDAP_BIND_PASSWORD: "admin"  # Change this to match your OpenLDAP admin password
 
 ---
 # PersistentVolumeClaim for Gitea data
@@ -131,6 +169,58 @@ spec:
             configMapKeyRef:
               name: gitea-config
               key: DISABLE_REGISTRATION
+        # OAuth2 Provider Settings
+        - name: GITEA__oauth2__ENABLE
+          value: "true"
+        - name: GITEA__oauth2__JWT_SECRET
+          valueFrom:
+            configMapKeyRef:
+              name: gitea-config
+              key: OAUTH2_JWT_SECRET
+        # OAuth2 Client Settings (for Keycloak JWT validation)
+        - name: GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION
+          valueFrom:
+            configMapKeyRef:
+              name: gitea-config
+              key: OAUTH2_CLIENT_AUTO_REGISTRATION
+        - name: GITEA__oauth2_client__USERNAME
+          valueFrom:
+            configMapKeyRef:
+              name: gitea-config
+              key: OAUTH2_CLIENT_USERNAME_CLAIM
+        - name: GITEA__oauth2_client__EMAIL
+          valueFrom:
+            configMapKeyRef:
+              name: gitea-config
+              key: OAUTH2_CLIENT_EMAIL_CLAIM
+        - name: GITEA__oauth2_client__UPDATE_AVATAR
+          valueFrom:
+            configMapKeyRef:
+              name: gitea-config
+              key: OAUTH2_CLIENT_UPDATE_AVATAR
+        - name: GITEA__oauth2_client__ACCOUNT_LINKING
+          valueFrom:
+            configMapKeyRef:
+              name: gitea-config
+              key: OAUTH2_CLIENT_ACCOUNT_LINKING
+        # OpenID Connect Settings
+        - name: GITEA__openid__ENABLE_OPENID_SIGNIN
+          valueFrom:
+            configMapKeyRef:
+              name: gitea-config
+              key: OPENID_SIGNIN_ENABLED
+        - name: GITEA__openid__ENABLE_OPENID_SIGNUP
+          valueFrom:
+            configMapKeyRef:
+              name: gitea-config
+              key: OPENID_SIGNUP_ENABLED
+        - name: GITEA__openid__WHITELISTED_URIS
+          valueFrom:
+            configMapKeyRef:
+              name: gitea-config
+              key: OPENID_WHITELISTED_URIS
+        # LDAP Authentication - will be configured via Gitea UI or API
+        # These env vars are for reference - actual LDAP config is done post-installation
         volumeMounts:
         - name: data
           mountPath: /data

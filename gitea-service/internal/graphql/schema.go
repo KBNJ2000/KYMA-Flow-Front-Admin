@@ -54,6 +54,16 @@ func NewSchema(giteaService *gitea.Service, ldapClient *ldap.Client, giteaClient
 	// Define PR types
 	pullRequestType, prCommentType, prReviewType, prFileType, _, _, _ := s.definePRTypes()
 
+	// Define User Sync types
+	giteaUserType := s.defineGiteaUserType()
+
+	// Define Issue types
+	issueUserType := s.defineIssueUserType()
+	issueLabelType := s.defineIssueLabelType()
+	issueMilestoneType := s.defineIssueMilestoneType()
+	issueType := s.defineIssueType(issueUserType, issueLabelType, issueMilestoneType)
+	issueCommentType := s.defineIssueCommentType(issueUserType)
+
 	// Define root query
 	queryType := graphql.NewObject(graphql.ObjectConfig{
 		Name: "Query",
@@ -414,6 +424,138 @@ func NewSchema(giteaService *gitea.Service, ldapClient *ldap.Client, giteaClient
 					},
 				},
 				Resolve: s.resolveIsPRMerged,
+			},
+			// User Sync Queries
+			"giteaUser": &graphql.Field{
+				Type: giteaUserType,
+				Args: graphql.FieldConfigArgument{
+					"username": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Gitea username",
+					},
+				},
+				Resolve: s.resolveGetGiteaUser,
+			},
+			"searchGiteaUsers": &graphql.Field{
+				Type: graphql.NewList(giteaUserType),
+				Args: graphql.FieldConfigArgument{
+					"query": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Search query",
+					},
+					"limit": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 10,
+						Description:  "Number of results",
+					},
+				},
+				Resolve: s.resolveSearchGiteaUsers,
+			},
+			// Issue Queries
+			"listIssues": &graphql.Field{
+				Type: graphql.NewList(issueType),
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type:        graphql.String,
+						Description: "Repository owner",
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "Repository name",
+					},
+					"state": &graphql.ArgumentConfig{
+						Type:         graphql.String,
+						DefaultValue: "open",
+						Description:  "Issue state: open, closed, all",
+					},
+					"labels": &graphql.ArgumentConfig{
+						Type:        graphql.NewList(graphql.String),
+						Description: "Filter by labels",
+					},
+					"page": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 1,
+					},
+					"limit": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 30,
+					},
+				},
+				Resolve: s.resolveListIssues,
+			},
+			"getIssue": &graphql.Field{
+				Type: issueType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"number": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.Int),
+					},
+				},
+				Resolve: s.resolveGetIssue,
+			},
+			"listIssueComments": &graphql.Field{
+				Type: graphql.NewList(issueCommentType),
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"number": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.Int),
+					},
+				},
+				Resolve: s.resolveListIssueComments,
+			},
+			"listLabels": &graphql.Field{
+				Type: graphql.NewList(issueLabelType),
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"page": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 1,
+					},
+					"limit": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 30,
+					},
+				},
+				Resolve: s.resolveListLabels,
+			},
+			"listMilestones": &graphql.Field{
+				Type: graphql.NewList(issueMilestoneType),
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"state": &graphql.ArgumentConfig{
+						Type:         graphql.String,
+						DefaultValue: "open",
+					},
+					"page": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 1,
+					},
+					"limit": &graphql.ArgumentConfig{
+						Type:         graphql.Int,
+						DefaultValue: 30,
+					},
+				},
+				Resolve: s.resolveListMilestones,
 			},
 		},
 	})
@@ -822,6 +964,155 @@ func NewSchema(giteaService *gitea.Service, ldapClient *ldap.Client, giteaClient
 				},
 				Resolve: s.resolveCreatePRReview,
 			},
+			// User Sync Mutations
+			"syncLDAPUser": &graphql.Field{
+				Type: giteaUserType,
+				Args: graphql.FieldConfigArgument{
+					"uid": &graphql.ArgumentConfig{
+						Type:        graphql.NewNonNull(graphql.String),
+						Description: "LDAP user UID",
+					},
+					"defaultPassword": &graphql.ArgumentConfig{
+						Type:         graphql.String,
+						DefaultValue: "changeme123",
+						Description:  "Default password for new Gitea users",
+					},
+				},
+				Resolve: s.resolveSyncLDAPUser,
+			},
+			"syncAllLDAPUsers": &graphql.Field{
+				Type: graphql.NewList(giteaUserType),
+				Args: graphql.FieldConfigArgument{
+					"defaultPassword": &graphql.ArgumentConfig{
+						Type:         graphql.String,
+						DefaultValue: "changeme123",
+						Description:  "Default password for new Gitea users",
+					},
+				},
+				Resolve: s.resolveSyncAllLDAPUsers,
+			},
+			// Issue Mutations
+			"createIssue": &graphql.Field{
+				Type: issueType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"title": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"body": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"assignees": &graphql.ArgumentConfig{
+						Type: graphql.NewList(graphql.String),
+					},
+					"labels": &graphql.ArgumentConfig{
+						Type: graphql.NewList(graphql.Int),
+					},
+					"milestone": &graphql.ArgumentConfig{
+						Type: graphql.Int,
+					},
+				},
+				Resolve: s.resolveCreateIssue,
+			},
+			"updateIssue": &graphql.Field{
+				Type: issueType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"number": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.Int),
+					},
+					"title": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"body": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"state": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"assignees": &graphql.ArgumentConfig{
+						Type: graphql.NewList(graphql.String),
+					},
+					"labels": &graphql.ArgumentConfig{
+						Type: graphql.NewList(graphql.Int),
+					},
+					"milestone": &graphql.ArgumentConfig{
+						Type: graphql.Int,
+					},
+				},
+				Resolve: s.resolveUpdateIssue,
+			},
+			"createIssueComment": &graphql.Field{
+				Type: issueCommentType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"number": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.Int),
+					},
+					"body": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+				},
+				Resolve: s.resolveCreateIssueComment,
+			},
+			"createLabel": &graphql.Field{
+				Type: issueLabelType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"name": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"color": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"description": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+				},
+				Resolve: s.resolveCreateLabel,
+			},
+			"createMilestone": &graphql.Field{
+				Type: issueMilestoneType,
+				Args: graphql.FieldConfigArgument{
+					"owner": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"repo": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"title": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"description": &graphql.ArgumentConfig{
+						Type: graphql.String,
+					},
+					"state": &graphql.ArgumentConfig{
+						Type:         graphql.String,
+						DefaultValue: "open",
+					},
+				},
+				Resolve: s.resolveCreateMilestone,
+			},
 		},
 	})
 
@@ -1022,6 +1313,88 @@ func (s *Schema) defineTagType() *graphql.Object {
 			"commit":     &graphql.Field{Type: commitMetaType},
 			"zipballUrl": &graphql.Field{Type: graphql.String},
 			"tarballUrl": &graphql.Field{Type: graphql.String},
+		},
+	})
+}
+
+func (s *Schema) defineGiteaUserType() *graphql.Object {
+	return graphql.NewObject(graphql.ObjectConfig{
+		Name: "GiteaUser",
+		Fields: graphql.Fields{
+			"id":        &graphql.Field{Type: graphql.Int},
+			"username":  &graphql.Field{Type: graphql.String},
+			"fullName":  &graphql.Field{Type: graphql.String},
+			"email":     &graphql.Field{Type: graphql.String},
+			"avatarUrl": &graphql.Field{Type: graphql.String},
+			"isAdmin":   &graphql.Field{Type: graphql.Boolean},
+			"active":    &graphql.Field{Type: graphql.Boolean},
+		},
+	})
+}
+
+func (s *Schema) defineIssueUserType() *graphql.Object {
+	return graphql.NewObject(graphql.ObjectConfig{
+		Name: "IssueUser",
+		Fields: graphql.Fields{
+			"id":        &graphql.Field{Type: graphql.Int},
+			"login":     &graphql.Field{Type: graphql.String},
+			"fullName":  &graphql.Field{Type: graphql.String},
+			"email":     &graphql.Field{Type: graphql.String},
+			"avatarUrl": &graphql.Field{Type: graphql.String},
+		},
+	})
+}
+
+func (s *Schema) defineIssueLabelType() *graphql.Object {
+	return graphql.NewObject(graphql.ObjectConfig{
+		Name: "IssueLabel",
+		Fields: graphql.Fields{
+			"id":    &graphql.Field{Type: graphql.Int},
+			"name":  &graphql.Field{Type: graphql.String},
+			"color": &graphql.Field{Type: graphql.String},
+		},
+	})
+}
+
+func (s *Schema) defineIssueMilestoneType() *graphql.Object {
+	return graphql.NewObject(graphql.ObjectConfig{
+		Name: "IssueMilestone",
+		Fields: graphql.Fields{
+			"id":          &graphql.Field{Type: graphql.Int},
+			"title":       &graphql.Field{Type: graphql.String},
+			"description": &graphql.Field{Type: graphql.String},
+			"state":       &graphql.Field{Type: graphql.String},
+		},
+	})
+}
+
+func (s *Schema) defineIssueType(issueUserType, issueLabelType, issueMilestoneType *graphql.Object) *graphql.Object {
+	return graphql.NewObject(graphql.ObjectConfig{
+		Name: "Issue",
+		Fields: graphql.Fields{
+			"id":        &graphql.Field{Type: graphql.Int},
+			"number":    &graphql.Field{Type: graphql.Int},
+			"title":     &graphql.Field{Type: graphql.String},
+			"body":      &graphql.Field{Type: graphql.String},
+			"state":     &graphql.Field{Type: graphql.String},
+			"user":      &graphql.Field{Type: issueUserType},
+			"labels":    &graphql.Field{Type: graphql.NewList(issueLabelType)},
+			"milestone": &graphql.Field{Type: issueMilestoneType},
+			"createdAt": &graphql.Field{Type: graphql.String},
+			"updatedAt": &graphql.Field{Type: graphql.String},
+		},
+	})
+}
+
+func (s *Schema) defineIssueCommentType(issueUserType *graphql.Object) *graphql.Object {
+	return graphql.NewObject(graphql.ObjectConfig{
+		Name: "IssueComment",
+		Fields: graphql.Fields{
+			"id":        &graphql.Field{Type: graphql.Int},
+			"body":      &graphql.Field{Type: graphql.String},
+			"user":      &graphql.Field{Type: issueUserType},
+			"createdAt": &graphql.Field{Type: graphql.String},
+			"updatedAt": &graphql.Field{Type: graphql.String},
 		},
 	})
 }
@@ -1802,4 +2175,371 @@ func (s *Schema) resolveDeleteTag(p graphql.ResolveParams) (interface{}, error) 
 	}
 
 	return true, nil
+}
+
+// ========================
+// User Sync Resolvers
+// ========================
+
+func (s *Schema) resolveGetGiteaUser(p graphql.ResolveParams) (interface{}, error) {
+	username := p.Args["username"].(string)
+	return s.giteaService.GetGiteaUser(p.Context, username)
+}
+
+func (s *Schema) resolveSearchGiteaUsers(p graphql.ResolveParams) (interface{}, error) {
+	query := p.Args["query"].(string)
+	limit := p.Args["limit"].(int)
+	return s.giteaService.SearchGiteaUsers(p.Context, query, limit)
+}
+
+func (s *Schema) resolveSyncLDAPUser(p graphql.ResolveParams) (interface{}, error) {
+	uid := p.Args["uid"].(string)
+	defaultPassword := p.Args["defaultPassword"].(string)
+
+	// Get token from context
+	user, token, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	// Get LDAP user
+	ldapUser, err := s.ldapClient.GetUser(p.Context, uid, token)
+	if err != nil {
+		return nil, err
+	}
+
+	// Convert to models.User
+	modelsUser := &models.User{
+		UID:          ldapUser.UID,
+		CN:           ldapUser.CN,
+		SN:           ldapUser.SN,
+		GivenName:    ldapUser.GivenName,
+		Mail:         ldapUser.Mail,
+		Department:   ldapUser.Department,
+		UIDNumber:    ldapUser.UIDNumber,
+		GIDNumber:    ldapUser.GIDNumber,
+		HomeDir:      ldapUser.HomeDir,
+		Repositories: ldapUser.Repositories,
+	}
+
+	// Sync to Gitea
+	giteaUser, err := s.giteaService.SyncLDAPUserToGitea(p.Context, modelsUser, defaultPassword)
+	if err != nil {
+		return nil, err
+	}
+
+	s.logger.WithField("uid", uid).Info("Synced LDAP user to Gitea")
+	_ = user // mark as used
+
+	return giteaUser, nil
+}
+
+func (s *Schema) resolveSyncAllLDAPUsers(p graphql.ResolveParams) (interface{}, error) {
+	defaultPassword := p.Args["defaultPassword"].(string)
+
+	// Get token from context
+	_, token, err := s.getUserFromContext(p.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	// Sync all users
+	giteaUsers, err := s.giteaService.SyncAllLDAPUsersToGitea(p.Context, token, defaultPassword)
+	if err != nil {
+		return nil, err
+	}
+
+	s.logger.WithField("count", len(giteaUsers)).Info("Synced all LDAP users to Gitea")
+
+	return giteaUsers, nil
+}
+
+// ========================
+// Issues Query Resolvers
+// ========================
+
+func (s *Schema) resolveListIssues(p graphql.ResolveParams) (interface{}, error) {
+	owner := s.config.GetDefaultOwner()
+	if ownerArg, ok := p.Args["owner"].(string); ok && ownerArg != "" {
+		owner = ownerArg
+	}
+
+	repo := p.Args["repo"].(string)
+	state := p.Args["state"].(string)
+	page := p.Args["page"].(int)
+	limit := p.Args["limit"].(int)
+
+	var labels []string
+	if labelsArg, ok := p.Args["labels"].([]interface{}); ok {
+		for _, label := range labelsArg {
+			if labelStr, ok := label.(string); ok {
+				labels = append(labels, labelStr)
+			}
+		}
+	}
+
+	issues, err := s.giteaClient.ListIssues(owner, repo, state, labels, page, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	return issues, nil
+}
+
+func (s *Schema) resolveGetIssue(p graphql.ResolveParams) (interface{}, error) {
+	owner := s.config.GetDefaultOwner()
+	if ownerArg, ok := p.Args["owner"].(string); ok && ownerArg != "" {
+		owner = ownerArg
+	}
+
+	repo := p.Args["repo"].(string)
+	number := int64(p.Args["number"].(int))
+
+	issue, err := s.giteaClient.GetIssue(owner, repo, number)
+	if err != nil {
+		return nil, err
+	}
+
+	return issue, nil
+}
+
+func (s *Schema) resolveListIssueComments(p graphql.ResolveParams) (interface{}, error) {
+	owner := s.config.GetDefaultOwner()
+	if ownerArg, ok := p.Args["owner"].(string); ok && ownerArg != "" {
+		owner = ownerArg
+	}
+
+	repo := p.Args["repo"].(string)
+	number := int64(p.Args["number"].(int))
+
+	comments, err := s.giteaClient.ListIssueComments(owner, repo, number)
+	if err != nil {
+		return nil, err
+	}
+
+	return comments, nil
+}
+
+func (s *Schema) resolveListLabels(p graphql.ResolveParams) (interface{}, error) {
+	owner := s.config.GetDefaultOwner()
+	if ownerArg, ok := p.Args["owner"].(string); ok && ownerArg != "" {
+		owner = ownerArg
+	}
+
+	repo := p.Args["repo"].(string)
+	page := p.Args["page"].(int)
+	limit := p.Args["limit"].(int)
+
+	labels, err := s.giteaClient.ListLabels(owner, repo, page, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	return labels, nil
+}
+
+func (s *Schema) resolveListMilestones(p graphql.ResolveParams) (interface{}, error) {
+	owner := s.config.GetDefaultOwner()
+	if ownerArg, ok := p.Args["owner"].(string); ok && ownerArg != "" {
+		owner = ownerArg
+	}
+
+	repo := p.Args["repo"].(string)
+	state := p.Args["state"].(string)
+	page := p.Args["page"].(int)
+	limit := p.Args["limit"].(int)
+
+	milestones, err := s.giteaClient.ListMilestones(owner, repo, state, page, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	return milestones, nil
+}
+
+// ========================
+// Issues Mutation Resolvers
+// ========================
+
+func (s *Schema) resolveCreateIssue(p graphql.ResolveParams) (interface{}, error) {
+	owner := s.config.GetDefaultOwner()
+	if ownerArg, ok := p.Args["owner"].(string); ok && ownerArg != "" {
+		owner = ownerArg
+	}
+
+	repo := p.Args["repo"].(string)
+	title := p.Args["title"].(string)
+
+	req := &gitea.CreateIssueRequest{
+		Title: title,
+	}
+
+	if body, ok := p.Args["body"].(string); ok {
+		req.Body = body
+	}
+
+	if assignees, ok := p.Args["assignees"].([]interface{}); ok {
+		for _, a := range assignees {
+			if assignee, ok := a.(string); ok {
+				req.Assignees = append(req.Assignees, assignee)
+			}
+		}
+	}
+
+	if labels, ok := p.Args["labels"].([]interface{}); ok {
+		for _, l := range labels {
+			if label, ok := l.(int); ok {
+				req.Labels = append(req.Labels, int64(label))
+			}
+		}
+	}
+
+	if milestone, ok := p.Args["milestone"].(int); ok {
+		req.Milestone = int64(milestone)
+	}
+
+	issue, err := s.giteaClient.CreateIssue(owner, repo, req)
+	if err != nil {
+		return nil, err
+	}
+
+	s.logger.WithField("issue_number", issue.Number).Info("Created issue")
+
+	return issue, nil
+}
+
+func (s *Schema) resolveUpdateIssue(p graphql.ResolveParams) (interface{}, error) {
+	owner := s.config.GetDefaultOwner()
+	if ownerArg, ok := p.Args["owner"].(string); ok && ownerArg != "" {
+		owner = ownerArg
+	}
+
+	repo := p.Args["repo"].(string)
+	number := int64(p.Args["number"].(int))
+
+	req := &gitea.UpdateIssueRequest{}
+
+	if title, ok := p.Args["title"].(string); ok {
+		req.Title = &title
+	}
+
+	if body, ok := p.Args["body"].(string); ok {
+		req.Body = &body
+	}
+
+	if state, ok := p.Args["state"].(string); ok {
+		req.State = &state
+	}
+
+	if assignees, ok := p.Args["assignees"].([]interface{}); ok {
+		for _, a := range assignees {
+			if assignee, ok := a.(string); ok {
+				req.Assignees = append(req.Assignees, assignee)
+			}
+		}
+	}
+
+	if labels, ok := p.Args["labels"].([]interface{}); ok {
+		for _, l := range labels {
+			if label, ok := l.(int); ok {
+				req.Labels = append(req.Labels, int64(label))
+			}
+		}
+	}
+
+	if milestone, ok := p.Args["milestone"].(int); ok {
+		m := int64(milestone)
+		req.Milestone = &m
+	}
+
+	issue, err := s.giteaClient.UpdateIssue(owner, repo, number, req)
+	if err != nil {
+		return nil, err
+	}
+
+	s.logger.WithField("issue_number", issue.Number).Info("Updated issue")
+
+	return issue, nil
+}
+
+func (s *Schema) resolveCreateIssueComment(p graphql.ResolveParams) (interface{}, error) {
+	owner := s.config.GetDefaultOwner()
+	if ownerArg, ok := p.Args["owner"].(string); ok && ownerArg != "" {
+		owner = ownerArg
+	}
+
+	repo := p.Args["repo"].(string)
+	number := int64(p.Args["number"].(int))
+	body := p.Args["body"].(string)
+
+	req := &gitea.CreateIssueCommentRequest{
+		Body: body,
+	}
+
+	comment, err := s.giteaClient.CreateIssueComment(owner, repo, number, req)
+	if err != nil {
+		return nil, err
+	}
+
+	s.logger.WithField("comment_id", comment.ID).Info("Created issue comment")
+
+	return comment, nil
+}
+
+func (s *Schema) resolveCreateLabel(p graphql.ResolveParams) (interface{}, error) {
+	owner := s.config.GetDefaultOwner()
+	if ownerArg, ok := p.Args["owner"].(string); ok && ownerArg != "" {
+		owner = ownerArg
+	}
+
+	repo := p.Args["repo"].(string)
+	name := p.Args["name"].(string)
+	color := p.Args["color"].(string)
+
+	req := &gitea.CreateLabelRequest{
+		Name:  name,
+		Color: color,
+	}
+
+	if desc, ok := p.Args["description"].(string); ok {
+		req.Description = desc
+	}
+
+	label, err := s.giteaClient.CreateLabel(owner, repo, req)
+	if err != nil {
+		return nil, err
+	}
+
+	s.logger.WithField("label_name", label.Name).Info("Created label")
+
+	return label, nil
+}
+
+func (s *Schema) resolveCreateMilestone(p graphql.ResolveParams) (interface{}, error) {
+	owner := s.config.GetDefaultOwner()
+	if ownerArg, ok := p.Args["owner"].(string); ok && ownerArg != "" {
+		owner = ownerArg
+	}
+
+	repo := p.Args["repo"].(string)
+	title := p.Args["title"].(string)
+	state := p.Args["state"].(string)
+
+	req := &gitea.CreateMilestoneRequest{
+		Title: title,
+		State: state,
+	}
+
+	if desc, ok := p.Args["description"].(string); ok {
+		req.Description = desc
+	}
+
+	milestone, err := s.giteaClient.CreateMilestone(owner, repo, req)
+	if err != nil {
+		return nil, err
+	}
+
+	s.logger.WithField("milestone_title", milestone.Title).Info("Created milestone")
+
+	return milestone, nil
 }

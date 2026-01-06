@@ -204,6 +204,62 @@ func (c *Client) GetDepartment(ctx context.Context, ou string, token string) (*D
 	return &dept, nil
 }
 
+// ListAllUsers retrieves all users from LDAP
+func (c *Client) ListAllUsers(token string) ([]*User, error) {
+	ctx := context.Background()
+
+	query := `
+		query {
+			usersAll {
+				uid
+				cn
+				mail
+				department
+				repositories
+				uidNumber
+				gidNumber
+			}
+		}
+	`
+
+	result, err := c.doGraphQLRequest(ctx, query, token)
+	if err != nil {
+		return nil, err
+	}
+
+	data, ok := result["data"].(map[string]interface{})
+	if !ok {
+		return nil, fmt.Errorf("invalid response format")
+	}
+
+	usersSlice, ok := data["usersAll"].([]interface{})
+	if !ok {
+		return nil, fmt.Errorf("usersAll not found in response")
+	}
+
+	users := make([]*User, 0, len(usersSlice))
+	for _, userInterface := range usersSlice {
+		userMap, ok := userInterface.(map[string]interface{})
+		if !ok {
+			continue
+		}
+
+		userBytes, err := json.Marshal(userMap)
+		if err != nil {
+			continue
+		}
+
+		var user User
+		if err := json.Unmarshal(userBytes, &user); err != nil {
+			continue
+		}
+
+		users = append(users, &user)
+	}
+
+	return users, nil
+}
+
 // HealthCheck checks if LDAP Manager service is accessible
 func (c *Client) HealthCheck(ctx context.Context) error {
 	url := fmt.Sprintf("%s/health", c.baseURL)

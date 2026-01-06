@@ -17,7 +17,7 @@ if errorlevel 1 (
 )
 echo Image saved successfully
 
-echo Step 3: Loading image into Kubernetes...
+echo Step 3: Loading image into* Kubernetes...
 nerdctl load --namespace k8s.io -i gitea-service.tar
 if errorlevel 1 (
     echo Failed to load Docker image

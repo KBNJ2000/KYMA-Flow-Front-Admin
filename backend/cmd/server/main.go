@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
+	"github.com/devplatform/ldap-manager/internal/auth"
 	"github.com/devplatform/ldap-manager/internal/config"
 	"github.com/devplatform/ldap-manager/internal/graphql"
 	"github.com/devplatform/ldap-manager/internal/ldap"
@@ -189,10 +189,11 @@ func setupHTTPServer(cfg *config.Config, gqlSchema *graphql.Schema, ldapMgr *lda
 	})
 
 	// Apply middleware
+	authMw := auth.NewMiddleware(logger)
 	handler := corsMiddleware(cfg)(mux)
 	handler = loggingMiddleware(logger)(handler)
 	handler = metricsMiddleware()(handler)
-	handler = authMiddleware(gqlSchema, logger)(handler)
+	handler = authMw.ExtractToken(handler)
 	handler = injectDependencies(handler, gqlSchema, logger)
 
 	return &http.Server{
@@ -279,30 +280,6 @@ func metricsMiddleware() func(http.Handler) http.Handler {
 			duration := time.Since(start).Seconds()
 			requestsTotal.WithLabelValues(r.Method, r.URL.Path, fmt.Sprintf("%d", rw.statusCode)).Inc()
 			requestDuration.WithLabelValues(r.Method, r.URL.Path).Observe(duration)
-		})
-	}
-}
-
-func authMiddleware(gqlSchema *graphql.Schema, logger *logrus.Logger) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Extract JWT token from Authorization header
-			authHeader := r.Header.Get("Authorization")
-			if authHeader != "" && strings.HasPrefix(authHeader, "Bearer ") {
-				tokenString := strings.TrimPrefix(authHeader, "Bearer ")
-
-				user, err := gqlSchema.ExtractUserFromToken(tokenString)
-				if err != nil {
-					logger.WithError(err).Debug("Invalid or expired token")
-				} else {
-					// Add user to context
-					ctx := context.WithValue(r.Context(), "user", user)
-					r = r.WithContext(ctx)
-					logger.WithField("uid", user.UID).Debug("Authenticated request")
-				}
-			}
-
-			next.ServeHTTP(w, r)
 		})
 	}
 }
