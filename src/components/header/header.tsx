@@ -10,6 +10,7 @@ export function Header() {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [menuOpen2, setMenuOpen2] = useState(false);
 
   const [showRightArrow, setShowRightArrow] = useState(false);
   const [showLeftArrow, setShowLeftArrow] = useState(false);
@@ -130,7 +131,23 @@ export function Header() {
         <nav className="topbar-menu" ref={navRef}>
           <NavLink to="/projects">Projects</NavLink>
           <NavLink to="/dashboard">Dashboard</NavLink>
-          <NavLink to="/users-dashboard">Users Dashboard</NavLink>
+
+
+       <NavLink aria-label="Open user menu"
+            aria-expanded={menuOpen2}
+            aria-controls="avatar-menu"
+            onClick={() => setMenuOpen2(!menuOpen2)}
+            onMouseOver={() => setMenuOpen2(!menuOpen2)}
+            onMouseLeave={() => setMenuOpen2(menuOpen2)}
+            to="">Management</NavLink>
+
+          {menuOpen2 && (
+            <div id="avatar-menu2" className="avatar-menu2">
+              <button className="menu-item" onClick={() => navigate("/users-dashboard")}>User Management </button>
+              <button className="menu-item" onClick={() => navigate("/dep-management")} >Department Management </button>
+            </div>
+          )}
+          
           <NavLink to="/deployments">Deployments</NavLink>
           <NavLink to="/activity">Activity</NavLink>
           <NavLink to="/domains">Domains</NavLink>

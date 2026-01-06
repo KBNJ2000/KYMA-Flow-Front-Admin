@@ -192,13 +192,26 @@
 .avatar-menu {
   position: absolute;
   top: 36px;
-  right: 0;
+  right: 3px;
   background: var(--bg-black-300);
   border: 1px solid var(--bg-black-400);
   border-radius: 6px;
   padding: 0.4rem 0;
   display: flex;
   flex-direction: column;
+  box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+  z-index: 10;
+}
+.avatar-menu2 {
+  position: absolute;
+  top: 36px;
+  left: 250px;
+  background: var(--bg-black-300);
+  border: 1px solid var(--bg-black-400);
+  border-radius: 6px;
+  padding: 0.4rem 0;
+  display: flex;
+  flex-direction: row;
   box-shadow: 0 4px 8px rgba(0,0,0,0.2);
   z-index: 10;
 }
@@ -243,6 +256,3 @@
 .scroll-arrow:hover {
   background: var(--bg-black-400);
 }
-
-
-

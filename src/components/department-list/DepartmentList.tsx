@@ -55,7 +55,24 @@ const DepartmentList: React.FC<DepartmentListProps> = ({
   };
 
   React.useEffect(() => {
-    onSelectionChange && onSelectionChange({ departments: checkedDept, users: checkedUsers });
+    if (!onSelectionChange) return;
+
+    const deptNames = checkedDept
+      .map((id) => departments.find((d) => d.id === id))
+      .filter(Boolean)
+      .map((d) => (d as Department).name);
+
+    const userNames = checkedUsers
+      .map((uid) => {
+        for (const d of departments) {
+          const u = d.users.find((u) => u.id === uid);
+          if (u) return u.name;
+        }
+        return null;
+      })
+      .filter(Boolean) as string[];
+
+    onSelectionChange({ departments: deptNames, users: userNames });
   }, [checkedDept, checkedUsers, onSelectionChange]);
 
   return (
@@ -140,4 +157,4 @@ const DepartmentList: React.FC<DepartmentListProps> = ({
   );
 };
 
-export default DepartmentList;
+export default DepartmentList; 

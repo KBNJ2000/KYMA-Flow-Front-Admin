@@ -1,0 +1,93 @@
+/* ─────────────────────────────── */
+/*        PAGE STRUCTURE           */
+/* ─────────────────────────────── */
+
+.users-page {
+  color: var(--light-purple-900);
+}
+
+/* Title Section */
+.users-page-title {
+  margin-bottom: 2rem;
+  padding-left: 1rem;
+}
+
+.users-page-title h1 {
+  font-size: 2.2rem;
+  font-weight: 700;
+  color: var(--light-purple-1000);
+}
+
+.users-page-title p {
+  opacity: 0.7;
+  margin-top: 0.3rem;
+}
+
+
+.users-filter-bar {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+  padding: 1rem;
+  background: var(--bg-black-300);
+  border: 1px solid var(--bg-black-500);
+  border-radius: 0.75rem;
+}
+
+.filter-input,
+.filter-select {
+  background: var(--bg-black-200);
+  border: 1px solid var(--bg-black-500);
+  color: var(--light-pink-1000);
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.5rem;
+  outline: none;
+}
+
+.filter-input {
+  width: 260px;
+}
+
+.filter-input::placeholder {
+  color: var(--light-pink-800);
+}
+
+.filter-select {
+  cursor: pointer;
+}
+
+
+
+
+/* ─────────────────────────────── */
+/*      HEADER + BUTTONS           */
+/* ─────────────────────────────── */
+.table-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.create-btn {
+  background-color: var(--light-purple-500);
+  color: var(--bg-black-300);
+  border: none;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  font-weight: bold;
+  transition: background-color 0.25s;
+}
+
+.create-btn:hover {
+  background-color: var(--dark-purple-500);
+  color: var(--light-purple-1000);
+}
+
+
+
+
+
