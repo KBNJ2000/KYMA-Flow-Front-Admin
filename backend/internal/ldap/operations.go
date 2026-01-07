@@ -563,6 +563,70 @@ func (m *Manager) AddUserToGroup(ctx context.Context, uid, groupCN string) error
 	return nil
 }
 
+// AssignRepositoriesToGroup assigns repositories to a group
+func (m *Manager) AssignRepositoriesToGroup(ctx context.Context, cn string, repositories []string) (*models.Group, error) {
+	conn, err := m.getConnection(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get connection: %w", err)
+	}
+	defer m.returnConnection(conn)
+
+	groupDN := m.config.GroupDN(cn)
+
+	m.logger.WithFields(logrus.Fields{
+		"group":        cn,
+		"repositories": repositories,
+	}).Info("Assigning repositories to group")
+
+	// First, check if group needs extensibleObject class for custom attributes
+	searchRequest := ldap.NewSearchRequest(
+		groupDN,
+		ldap.ScopeBaseObject,
+		ldap.NeverDerefAliases,
+		0, 0, false,
+		"(objectClass=*)",
+		[]string{"objectClass"},
+		nil,
+	)
+
+	searchResult, err := conn.Search(searchRequest)
+	if err != nil {
+		return nil, fmt.Errorf("failed to search group: %w", err)
+	}
+
+	if len(searchResult.Entries) == 0 {
+		return nil, fmt.Errorf("group not found: %s", cn)
+	}
+
+	// Check if group has extensibleObject class
+	objectClasses := searchResult.Entries[0].GetAttributeValues("objectClass")
+	hasExtensible := false
+	for _, oc := range objectClasses {
+		if oc == "extensibleObject" {
+			hasExtensible = true
+			break
+		}
+	}
+
+	modifyRequest := ldap.NewModifyRequest(groupDN, nil)
+
+	// Add extensibleObject if not present (allows custom attributes)
+	if !hasExtensible {
+		modifyRequest.Add("objectClass", []string{"extensibleObject"})
+	}
+
+	// Replace githubRepository attribute with new values
+	modifyRequest.Replace("githubRepository", repositories)
+
+	if err := conn.Modify(modifyRequest); err != nil {
+		m.logger.WithError(err).Error("Failed to assign repositories to group")
+		return nil, fmt.Errorf("failed to modify group: %w", err)
+	}
+
+	m.logger.WithField("group", cn).Info("Repositories assigned to group successfully")
+	return m.GetGroup(ctx, cn)
+}
+
 // Helper functions to convert LDAP entries to models
 
 func (m *Manager) entryToUser(entry *ldap.Entry) *models.User {
@@ -628,9 +692,10 @@ func (m *Manager) entryToGroup(entry *ldap.Entry) *models.Group {
 	}
 
 	return &models.Group{
-		CN:        entry.GetAttributeValue("cn"),
-		GIDNumber: gidNumber,
-		Members:   memberUIDs,
-		DN:        entry.DN,
+		CN:           entry.GetAttributeValue("cn"),
+		GIDNumber:    gidNumber,
+		Members:      memberUIDs,
+		Repositories: entry.GetAttributeValues("githubRepository"),
+		DN:           entry.DN,
 	}
 }

@@ -27,10 +27,11 @@ type Department struct {
 
 // Group represents an LDAP group
 type Group struct {
-	CN        string   `json:"cn"`
-	GIDNumber int      `json:"gidNumber"`
-	Members   []string `json:"members"`
-	DN        string   `json:"dn"`
+	CN           string   `json:"cn"`
+	GIDNumber    int      `json:"gidNumber"`
+	Members      []string `json:"members"`
+	Repositories []string `json:"repositories"`
+	DN           string   `json:"dn"`
 }
 
 // CreateUserInput contains fields for creating a new user

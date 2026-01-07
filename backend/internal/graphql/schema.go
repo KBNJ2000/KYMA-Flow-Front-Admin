@@ -269,6 +269,18 @@ func NewSchema(ldapMgr *ldap.Manager, cfg *config.Config, logger *logrus.Logger)
 				},
 				Resolve: s.resolveAssignRepoToUser,
 			},
+			"assignRepoToGroup": &graphql.Field{
+				Type: groupType,
+				Args: graphql.FieldConfigArgument{
+					"groupCn": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.String),
+					},
+					"repositories": &graphql.ArgumentConfig{
+						Type: graphql.NewNonNull(graphql.NewList(graphql.NewNonNull(graphql.String))),
+					},
+				},
+				Resolve: s.resolveAssignRepoToGroup,
+			},
 			"createGroup": &graphql.Field{
 				Type: groupType,
 				Args: graphql.FieldConfigArgument{
@@ -355,10 +367,11 @@ func (s *Schema) defineGroupType() *graphql.Object {
 	return graphql.NewObject(graphql.ObjectConfig{
 		Name: "Group",
 		Fields: graphql.Fields{
-			"cn":        &graphql.Field{Type: graphql.String},
-			"gidNumber": &graphql.Field{Type: graphql.Int},
-			"members":   &graphql.Field{Type: graphql.NewList(graphql.String)},
-			"dn":        &graphql.Field{Type: graphql.String},
+			"cn":           &graphql.Field{Type: graphql.String},
+			"gidNumber":    &graphql.Field{Type: graphql.Int},
+			"members":      &graphql.Field{Type: graphql.NewList(graphql.String)},
+			"repositories": &graphql.Field{Type: graphql.NewList(graphql.String)},
+			"dn":           &graphql.Field{Type: graphql.String},
 		},
 	})
 }
@@ -921,6 +934,18 @@ func (s *Schema) resolveAssignRepoToUser(p graphql.ResolveParams) (interface{}, 
 	}
 
 	return s.ldapMgr.UpdateUser(p.Context, input)
+}
+
+func (s *Schema) resolveAssignRepoToGroup(p graphql.ResolveParams) (interface{}, error) {
+	groupCn := p.Args["groupCn"].(string)
+	repoInterfaces := p.Args["repositories"].([]interface{})
+
+	repos := make([]string, len(repoInterfaces))
+	for i, r := range repoInterfaces {
+		repos[i] = r.(string)
+	}
+
+	return s.ldapMgr.AssignRepositoriesToGroup(p.Context, groupCn, repos)
 }
 
 func (s *Schema) resolveCreateGroup(p graphql.ResolveParams) (interface{}, error) {
